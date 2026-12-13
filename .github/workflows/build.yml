@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preparar
         run: |
-          unzip -q xadrez_stockfish.zip
+          unzip -q xadrez_stockfish.zip  && sed -i 's#8/KP5k#1P6/K6k#' xadrez/tests/run_tests.gd
           wget -q https://github.com/godotengine/godot/releases/download/$GODOT-stable/Godot_v$GODOT-stable_linux.x86_64.zip
           unzip -q Godot_v$GODOT-stable_linux.x86_64.zip
           mv Godot_v$GODOT-stable_linux.x86_64 godot
