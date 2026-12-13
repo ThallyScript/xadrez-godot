@@ -1,0 +1,57 @@
+name: Xadrez
+on: [push, workflow_dispatch]
+env:
+  GODOT: 4.2.2
+jobs:
+  testes:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar
+        run: |
+          unzip -q xadrez_stockfish.zip
+          wget -q https://github.com/godotengine/godot/releases/download/$GODOT-stable/Godot_v$GODOT-stable_linux.x86_64.zip
+          unzip -q Godot_v$GODOT-stable_linux.x86_64.zip
+          mv Godot_v$GODOT-stable_linux.x86_64 godot
+      - name: Testes
+        run: |
+          timeout 300 ./godot --headless --editor --quit --path xadrez || true
+          timeout 900 ./godot --headless --path xadrez -s tests/run_tests.gd 2>&1 | tee log.txt
+          ! grep -q "SCRIPT ERROR" log.txt
+  apk:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - name: Baixar fontes e ferramentas
+        run: |
+          unzip -q xadrez_stockfish.zip
+          git clone -q --depth 1 -b 4.2 https://github.com/godotengine/godot-cpp
+          git clone -q --depth 1 -b sf_17.1 https://github.com/official-stockfish/Stockfish
+          pip install scons
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;23.2.8568313" "build-tools;34.0.0" "platforms;android-34" > /dev/null
+          wget -q https://github.com/godotengine/godot/releases/download/$GODOT-stable/Godot_v$GODOT-stable_linux.x86_64.zip
+          wget -q https://github.com/godotengine/godot/releases/download/$GODOT-stable/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q Godot_v$GODOT-stable_linux.x86_64.zip
+          mv Godot_v$GODOT-stable_linux.x86_64 godot
+          mkdir -p ~/.local/share/godot/export_templates/$GODOT.stable
+          unzip -q -j Godot_v$GODOT-stable_export_templates.tpz -d ~/.local/share/godot/export_templates/$GODOT.stable
+      - name: Compilar Stockfish
+        run: |
+          make -C Stockfish/src net
+          cp Stockfish/src/*.nnue xadrez/native/
+          cd xadrez/native
+          scons platform=android arch=arm64 target=template_debug -j4
+          rm *.nnue
+      - name: Gerar APK
+        run: |
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 -dname CN=Debug
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "%s/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$ANDROID_HOME" "$HOME" > ~/.config/godot/editor_settings-4.tres
+          cd xadrez
+          timeout 300 ../godot --headless --editor --quit || true
+          timeout 600 ../godot --headless --export-debug Android ../xadrez.apk
+          unzip -l ../xadrez.apk | grep libstockfish
+      - uses: actions/upload-artifact@v4
+        with: {name: xadrez-apk, path: xadrez.apk}
